@@ -1,0 +1,21 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Unit tests
+        run: uv run python -m unittest discover tests -v
+      - name: English to ASL gloss accuracy (BLEU / WER)
+        run: uv run python src/text2sign/evaluate.py

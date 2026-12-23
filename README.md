@@ -1,5 +1,7 @@
 # Ishaara: sign, text and speech translation for ASL
 
+[![tests](https://github.com/shanmuckh/isharaa/actions/workflows/tests.yml/badge.svg)](https://github.com/shanmuckh/isharaa/actions/workflows/tests.yml)
+
 **Ishaara** (Hindi for *gesture*) is a two-way communication system between American Sign Language and English. You can sign to your webcam and get English text and speech, or type or speak English and watch a 3D avatar sign it back. Everything runs on your own computer, and nothing is sent to an external service.
 
 ![Text to Sign: the avatar signing "What is your name?"](docs/screenshots/text-to-sign.png)
@@ -47,7 +49,7 @@ uv run python app.py    # opens http://localhost:8000
 - **Text to Sign**: type a sentence and press **Sign it**, or press **Speak**.
 - **Sign to Text**: press **Start camera** and allow access. Pick **Words** (200 ASL words) or **Handshapes** (5 signs).
 
-The first run downloads the Whisper speech model (about 150 MB). After that the app works offline. The trained models are included in `pretrained/` through Git LFS; if they're missing after cloning, run `git lfs pull`.
+The first run downloads Ishaara's trained models (about 110 MB, checked against SHA-256 hashes) and the Whisper speech model (about 150 MB). After that the app works offline. To fetch the models ahead of time, run `uv run python src/models.py`.
 
 ## Results
 
@@ -72,13 +74,13 @@ The personal training photos used for the 5-sign detector are **not** in this re
    It saves webcam photos to `data/train/images`. Collect about 30 per sign, plus about 5 per sign for `data/test/images` (change the output folder at the bottom of the script).
 2. **Label them.** Start Label Studio, create an object-detection project, and draw a box around each hand with its sign name:
    ```bash
-   uv run label-studio
+   uv run --group labeling label-studio
    ```
 3. **Export** in **YOLO** format and copy each `labels/` folder next to its `images/` folder, so you have `data/train/{images,labels}` and `data/test/{images,labels}`.
 4. **List your classes** in `src/config.json`, **in alphabetical order**, which is the order Label Studio numbers them in.
 5. **Train and evaluate:**
    ```bash
-   uv run python src/train.py                 # ~15 min on an M-series Mac; exports pretrained/ishaara_5class.pt
+   uv run python src/train.py                 # fetches the base checkpoint if needed; ~15 min on an M-series Mac; exports pretrained/ishaara_5class.pt
    uv run python src/evaluate_detector.py     # accuracy, IoU, confusion matrix, latency
    ```
    The training script checks every label against its file name, to catch class-order mistakes. The running app picks up new weights automatically.
@@ -108,6 +110,7 @@ src/
   signs/                   200-word recogniser: features, model, training, evaluation, motion export
   text2sign/               English → ASL gloss translator, sign lexicon, captured signs
   detector.py              DETR handshape service      model.py · loss.py · train.py · data.py
+  models.py                downloads and verifies the trained weights
   speech.py                local Whisper speech recognition
 static/
   sign2text/               camera, MediaPipe tracking, word segmentation, overlays

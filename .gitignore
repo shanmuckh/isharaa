@@ -39,3 +39,7 @@ data/test
 
 # local-only files
 report/
+
+# model weights: fetched from the GitHub release by src/models.py
+pretrained/*.pt
+*.part

@@ -184,4 +184,7 @@ def run_server(port=PORT, auto_open=True):
 
 
 if __name__ == "__main__":
+    import models
+    if missing := models.ensure():
+        print(f"Running without {', '.join(missing)}. Fetch later with: uv run python src/models.py")
     run_server(PORT, auto_open="--no-open" not in sys.argv)

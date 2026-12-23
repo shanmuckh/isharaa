@@ -87,6 +87,9 @@ def main():
     ap.add_argument('--device', default='auto')
     ap.add_argument('--seed', type=int, default=7)
     args = ap.parse_args()
+    if os.path.basename(args.init) == '4426_model.pt':
+        import models
+        models.ensure(['4426_model.pt'])
 
     random.seed(args.seed)
     np.random.seed(args.seed)
