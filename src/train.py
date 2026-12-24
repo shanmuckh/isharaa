@@ -106,7 +106,8 @@ def main():
     train_ds, val_ds = Subset(train_aug, train_idx), Subset(train_plain, val_idx)
     loader = DataLoader(train_ds, batch_size=args.batch, shuffle=True, collate_fn=stacker, drop_last=True)
 
-    model = DETR(num_classes=len(classes))
+    # without a starting checkpoint, at least start from an ImageNet backbone
+    model = DETR(num_classes=len(classes), imagenet_backbone=not os.path.isfile(args.init))
     model.load_pretrained(args.init)
     model.to(device)
 

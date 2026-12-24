@@ -40,7 +40,7 @@ def build_2d_sincos_position_embedding(height: int, width: int, dim: int, device
 
 class DETR(nn.Module):
     def __init__(self, num_classes, hidden_dim=256, nheads=8,
-                 num_encoder_layers=1, num_decoder_layers=1, num_queries=25):
+                 num_encoder_layers=1, num_decoder_layers=1, num_queries=25, imagenet_backbone=False):
         super().__init__()
         
         # Initialize logger and model handler
@@ -56,12 +56,13 @@ class DETR(nn.Module):
             "Encoder Layers": num_encoder_layers,
             "Decoder Layers": num_decoder_layers,
             "Object Queries": num_queries,
-            "Backbone": "ResNet-50 (ImageNet pretrained)"
+            "Backbone": "ResNet-50 (ImageNet pretrained)" if imagenet_backbone else "ResNet-50"
         }
         self.model_handler.log_model_architecture(model_config)
 
-        # create ResNet-50 backbone
-        self.backbone = resnet50(weights=ResNet50_Weights.IMAGENET1K_V1)
+        # create ResNet-50 backbone. Our checkpoints contain all of it, so the ImageNet
+        # weights (a 98 MB download) are only needed when no checkpoint will be loaded.
+        self.backbone = resnet50(weights=ResNet50_Weights.IMAGENET1K_V1 if imagenet_backbone else None)
         self.backbone.fc = nn.Identity()
 
         # create conversion layer
