@@ -15,11 +15,14 @@ Serves the single-page app and these engines:
   * Speech -> Sign: POST /api/transcribe runs local Whisper (src/speech.py) on
     microphone audio; the text then goes through Text -> Sign.
 
+Only this computer can connect, and only the page and its web files are served.
+
 The command-line OpenCV demo is still available: uv run python src/realtime.py
 """
 
 import json
 import os
+import socket
 import sys
 import threading
 import time
@@ -27,8 +30,13 @@ import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+HOST = "127.0.0.1"   # this computer only; "" would accept the whole network
 PORT = 8000
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# The only files the browser may read. The rest of the project (.git, training
+# photos, source code) stays private. wlasl_eval is for tools/video_eval.html.
+INDEX = os.path.join(BASE_DIR, "index.html")
+PUBLIC_DIRS = (os.path.join(BASE_DIR, "static", ""), os.path.join(BASE_DIR, "data", "wlasl_eval", ""))
 MAX_FRAME_BYTES = 2_000_000
 
 sys.path.insert(0, os.path.join(BASE_DIR, "src"))
@@ -64,13 +72,20 @@ class IshaaraHandler(SimpleHTTPRequestHandler):
             raise ValueError(f"request body must be 1..{limit} bytes")
         return self.rfile.read(length)
 
+    def send_head(self):
+        """Every file request (GET and HEAD) comes through here: allow INDEX and PUBLIC_DIRS only."""
+        if urlparse(self.path).path in ("", "/"):
+            self.path = "/index.html"
+        path = self.translate_path(self.path)   # already resolves ".." and %-escapes
+        if path != INDEX and not path.startswith(PUBLIC_DIRS):
+            self.send_error(404, "File not found")
+            return None
+        return super().send_head()
+
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
 
-        if path in ("", "/"):
-            self.path = "/index.html"
-            return super().do_GET()
         if path == "/api/health":
             return self._send_json({"ok": True, "detector": detector.info(), "speech": recognizer.info(), "words": words.info()})
         if path == "/api/sign-data":
@@ -156,17 +171,28 @@ def preload_models():
         print(f"[ishaara] speech recogniser unavailable: {e}")
 
 
-def run_server(port=PORT, auto_open=True):
+def port_in_use(port):
+    """True if a program already answers at localhost:port. Binding cannot tell us:
+    macOS lets this server share a port with a program that listens on every address."""
     try:
-        httpd = ThreadingHTTPServer(("", port), IshaaraHandler)
-    except OSError as e:
-        if e.errno != 48:   # address already in use -> try the next port
-            raise
-        port += 1
-        httpd = ThreadingHTTPServer(("", port), IshaaraHandler)
-    httpd.daemon_threads = True
+        socket.create_connection(("localhost", port), timeout=0.5).close()
+        return True
+    except OSError:
+        return False
 
-    url = f"http://localhost:{port}"
+
+def make_server(port=PORT):
+    """Listen on HOST, on the first free port from `port` up."""
+    while port_in_use(port):
+        port += 1
+    httpd = ThreadingHTTPServer((HOST, port), IshaaraHandler)
+    httpd.daemon_threads = True
+    return httpd
+
+
+def run_server(port=PORT, auto_open=True):
+    httpd = make_server(port)
+    url = f"http://localhost:{httpd.server_port}"
     print("=" * 60)
     print(f"🤟 Ishaara running at {url}   (Ctrl+C to stop)")
     print("=" * 60)

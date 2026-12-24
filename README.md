@@ -51,6 +51,8 @@ uv run python app.py    # opens http://localhost:8000
 
 The first run downloads Ishaara's trained models (about 110 MB, checked against SHA-256 hashes) and the Whisper speech model (about 150 MB). After that the app works offline. To fetch the models ahead of time, run `uv run python src/models.py`.
 
+Only your own computer can connect to the app; other devices on your network can't.
+
 ## Results
 
 | Component | Evaluation | Result |
