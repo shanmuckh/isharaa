@@ -155,7 +155,7 @@ from them.
 * **Floating window.** The avatar can leave the page and float above other windows
   (Document Picture-in-Picture), so the video can be watched on its own site. This
   needs Chrome or Edge, as does sharing the sound of a tab. It was tested in Chrome 159
-  on macOS.
+  on macOS.<br>
   <img src="screenshots/watch-floating.jpg" width="260" alt="The floating window: the avatar and the captions">
 * **Full screen for another tab:** use the full-screen button in Ishaara, which shows
   the shared picture with the avatar in the corner. While a tab is being shared,
