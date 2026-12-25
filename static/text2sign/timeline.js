@@ -85,11 +85,34 @@ function letterFrames(ch, i, prev) {
   return [f];
 }
 
+// Dictionary videos show a sign slowly and clearly. Between other signs it is
+// made faster, a long one most of all, as long as the hands stay believable.
+// -> how many times faster than recorded
+const HAND_SPEED = 1.7;              // m/s that the wrist should not exceed for long, before `speed` is applied
+const tempos = new WeakMap();
+function runningTempo(sign) {
+  if (!tempos.has(sign)) {
+    const speeds = [];
+    for (const frames of [sign.r, sign.l ?? []]) {
+      for (let k = 1; k < frames.length; k++) {
+        const a = frames[k - 1], b = frames[k];
+        if (a && b) speeds.push(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) * sign.fps);
+      }
+    }
+    const fast = speeds.sort((a, b) => a - b)[Math.floor(speeds.length * 0.95)] ?? 0;
+    const seconds = (sign.r.length - 1) / sign.fps;
+    tempos.set(sign, Math.max(1, Math.min(seconds / (0.5 + 0.5 * (seconds - 0.5)), HAND_SPEED / Math.max(fast, 0.01))));
+  }
+  return tempos.get(sign);
+}
+
 export class Timeline {
-  constructor(lib, lexicon, probes) {
+  // running: signs follow each other as in conversation (Watch), not one by one as in a dictionary
+  constructor(lib, lexicon, probes, running = false) {
     this.lib = lib;
     this.lex = lexicon.signs;
     this.probes = probes;           // {r: Hand, l: Hand} never rendered, used for FK
+    this.running = running;
     this.reset();
   }
 
@@ -173,7 +196,7 @@ export class Timeline {
 
   // Captured clip: frames of [W(3), Q(4), index/middle/ring/pinky (4 each), thumb (5)]
   // in world space, null where the hand was not visible (it holds its pose).
-  layClip(side, frames, fps, t0, speed) {
+  layClip(side, frames, fps, t0, speed, tempo = 1) {
     const tr = this.tracks[side];
     const first = frames.findIndex(Boolean);
     if (first < 0) { this.goRest(side, t0, 380 / speed); return t0; }
@@ -183,7 +206,7 @@ export class Timeline {
       shape: { i: f.slice(7, 11), m: f.slice(11, 15), r: f.slice(15, 19), p: f.slice(19, 23), t: f.slice(23, 28) },
       wiggle: false,
     });
-    const dt = 1000 / fps / speed;
+    const dt = 1000 / fps / speed / tempo;
     const p0 = pose(frames[first]);
     const from = tr.length ? tr[tr.length - 1] : null;
     const travel = from ? (160 + from.W.distanceTo(p0.W) * 1000) / speed : 300 / speed;
@@ -197,52 +220,39 @@ export class Timeline {
     return end;
   }
 
-  // plan: {items: [{kind: 'sign'|'fs'|'pause', id, word, gloss}], nmm: [{type, from, to}]}
-  compile(plan, speed = 1) {
+  // Both hands at rest at time 0.
+  begin(speed = 1) {
     this.reset();
     this.speed = speed;
     for (const side of ['r', 'l']) this.push(side, 0, { ...this.resolve(REST[side], side, false), rest: true }, 'smooth');
-    let t = 120;
-    plan.items.forEach((item, idx) => {
-      const t0 = t;
-      if (item.kind === 'pause') {
-        this.goRest('r', t, 420 / speed);
-        this.goRest('l', t, 420 / speed);
-        const lastR = this.tracks.r[this.tracks.r.length - 1].t, lastL = this.tracks.l[this.tracks.l.length - 1].t;
-        t = Math.max(t + 560 / speed, lastR + 140 / speed, lastL + 140 / speed);
-        return;
-      }
-      let ends = [];
-      let letters = null;
-      if (item.kind === 'fs') {
-        // letters are laid one at a time so the caption can follow along
-        letters = [];
-        let tt = t;
-        [...item.word.toUpperCase()].filter((c) => /[A-Z0-9]/.test(c)).forEach((ch, i, arr) => {
-          letters.push({ ch, t: tt });
-          tt = this.layHand('r', this.expand(letterFrames(ch, i, arr[i - 1])), tt, false, speed, i ? 0 : 300);
-        });
-        ends.push(tt);
-        this.goRest('l', t, 380 / speed);
+  }
+
+  // Lay one sign or fingerspelled word from time t; returns when the next one may start.
+  lay(item, idx, t, speed = this.speed) {
+    this.speed = speed;
+    const ends = [];
+    let letters = null;
+    if (item.kind === 'fs') {
+      // letters are laid one at a time so the caption can follow along
+      letters = [];
+      let tt = t;
+      [...item.word.toUpperCase()].filter((c) => /[A-Z0-9]/.test(c)).forEach((ch, i, arr) => {
+        letters.push({ ch, t: tt });
+        tt = this.layHand('r', this.expand(letterFrames(ch, i, arr[i - 1])), tt, false, speed, i ? 0 : 300);
+      });
+      ends.push(tt);
+      this.goRest('l', t, 380 / speed);
+    } else {
+      const sign = this.lex[item.id];
+      if (!sign) throw new Error(`sign "${item.id}" missing from lexicon`);
+      if (sign.clip) {
+        // captured from a real signer: play the recorded performance
+        const tempo = this.running ? runningTempo(sign) : 1;
+        ends.push(this.layClip('r', sign.r, sign.fps, t, speed, tempo));
+        if (sign.l) ends.push(this.layClip('l', sign.l, sign.fps, t, speed, tempo));
+        else this.goRest('l', t, 380 / speed);
       } else {
-        const sign = this.lex[item.id];
-        if (!sign) throw new Error(`sign "${item.id}" missing from lexicon`);
-        if (sign.clip) {
-          // captured from a real signer: play the recorded performance
-          ends.push(this.layClip('r', sign.r, sign.fps, t, speed));
-          if (sign.l) ends.push(this.layClip('l', sign.l, sign.fps, t, speed));
-          else this.goRest('l', t, 380 / speed);
-          const t1 = Math.max(...ends);
-          for (const side of ['r', 'l']) {
-            const tr = this.tracks[side], last = tr[tr.length - 1];
-            if (last.t < t1) tr.push({ ...last, t: t1, ease: 'smooth' });
-          }
-          t = t1 + 90 / speed;
-          this.segments.push({ idx, t0, t1, gloss: item.gloss, letters: null });
-          return;
-        }
-        const rFrames = this.expand(sign.r, sign.rep);
-        ends.push(this.layHand('r', rFrames, t, false, speed));
+        ends.push(this.layHand('r', this.expand(sign.r, sign.rep), t, false, speed));
         if (sign.l) {
           const mirrored = sign.l === 'mirror';
           const lFrames = mirrored ? this.expand(mirrorFrames(sign.r), sign.rep) : this.expand(sign.l, sign.lrep ?? sign.rep);
@@ -251,14 +261,27 @@ export class Timeline {
           this.goRest('l', t, 380 / speed);
         }
       }
-      const t1 = Math.max(...ends);
-      // the shorter hand holds its last pose until the sign ends
-      for (const side of ['r', 'l']) {
-        const tr = this.tracks[side], last = tr[tr.length - 1];
-        if (last.t < t1) tr.push({ ...last, t: t1, ease: 'smooth' });
-      }
-      t = t1 + 90 / speed;
-      this.segments.push({ idx, t0, t1, gloss: item.gloss, letters });
+    }
+    const t1 = Math.max(...ends);
+    // the shorter hand holds its last pose until the sign ends
+    for (const side of ['r', 'l']) {
+      const tr = this.tracks[side], last = tr[tr.length - 1];
+      if (last.t < t1) tr.push({ ...last, t: t1, ease: 'smooth' });
+    }
+    this.segments.push({ idx, t0: t, t1, gloss: item.gloss, letters });
+    return t1 + (this.running ? 30 : 90) / speed;
+  }
+
+  // plan: {items: [{kind: 'sign'|'fs'|'pause', id, word, gloss}], nmm: [{type, from, to}]}
+  compile(plan, speed = 1) {
+    this.begin(speed);
+    let t = 120;
+    plan.items.forEach((item, idx) => {
+      if (item.kind !== 'pause') { t = this.lay(item, idx, t, speed); return; }
+      this.goRest('r', t, 420 / speed);
+      this.goRest('l', t, 420 / speed);
+      const lastR = this.tracks.r[this.tracks.r.length - 1].t, lastL = this.tracks.l[this.tracks.l.length - 1].t;
+      t = Math.max(t + 560 / speed, lastR + 140 / speed, lastL + 140 / speed);
     });
     this.goRest('r', t, 450 / speed);
     this.goRest('l', t, 450 / speed);
@@ -269,6 +292,57 @@ export class Timeline {
       if (a && b) this.nmm.push({ type: span.type, t0: a.t0, t1: b.t1 });
     }
     return this;
+  }
+
+  // ------------------------------------------------------------ running speech
+  // The Watch tab adds signs with lay() while the avatar is already moving.
+
+  // Forget everything planned after time t; the hands stay where they are at t.
+  cut(t) {
+    for (const side of ['r', 'l']) {
+      const tr = this.tracks[side];
+      if (tr[tr.length - 1].t <= t) continue;
+      const { W, Q, shape } = this.sample(side, t);
+      while (tr.length && tr[tr.length - 1].t >= t) tr.pop();
+      tr.push({ t, W: W.clone(), Q: Q.clone(), shape, wiggle: false, ease: 'smooth' });
+    }
+    this.segments = this.segments.filter((s) => s.t0 < t);
+    this.nmm = this.nmm.filter((s) => s.t0 < t);
+    for (const s of [...this.segments, ...this.nmm]) s.t1 = Math.min(s.t1, t);
+  }
+
+  // Hands that have stopped moving are held in place until t, so that the next
+  // movement starts at t and not in the past.
+  hold(t) {
+    for (const side of ['r', 'l']) {
+      const tr = this.tracks[side], last = tr[tr.length - 1];
+      if (last.t < t) tr.push({ ...last, t, ease: 'smooth' });
+    }
+  }
+
+  // Drop what was played before time t, so hours of video stay cheap.
+  prune(t) {
+    for (const side of ['r', 'l']) {
+      const tr = this.tracks[side];
+      let k = 0;
+      while (k + 2 < tr.length && tr[k + 2].t < t) k++;       // two older keyframes keep the motion smooth
+      if (k) tr.splice(0, k);
+    }
+    this.segments = this.segments.filter((s) => s.t1 > t - 500);
+    this.nmm = this.nmm.filter((s) => s.t1 > t - 500);
+  }
+
+  // Milliseconds an item takes at speed 1 in the middle of a sentence.
+  measure(item) {
+    const key = `${item.kind}:${item.id ?? item.word}`;
+    this.costs ??= new Map();
+    if (!this.costs.has(key)) {
+      this.scratch ??= new Timeline(this.lib, { signs: this.lex }, this.probes, this.running);
+      this.scratch.begin(1);
+      const first = this.scratch.lay(item, 0, 0, 1);
+      this.costs.set(key, this.scratch.lay(item, 1, first, 1) - first);
+    }
+    return this.costs.get(key);
   }
 
   // ------------------------------------------------------------ sampling

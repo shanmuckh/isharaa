@@ -471,6 +471,7 @@ export function createStage(canvas) {
     front: { pos: [0, 1.42, 2.6], look: [0, 1.29, 0] },
     side:  { pos: [-1.55, 1.52, 1.75], look: [0, 1.37, 0.08] },
     close: { pos: [-0.14, 1.48, 1.30], look: [-0.08, 1.42, 0.12] },
+    window: { pos: [0, 1.42, 2.4], look: [0, 1.39, 0] },            // a small square window (Watch): all but 9 of the signs stay inside
   };
   const stage = {
     renderer, scene, camera,

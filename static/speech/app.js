@@ -3,11 +3,11 @@
 //                   Whisper) -> the Text -> Sign engine and avatar.
 //   Sign -> Speech: the browser's on-device voices read recognised signs aloud.
 import { signText } from '../text2sign/app.js';
+import { toPcm16 } from './pcm.js';
 
 const $ = (id) => document.getElementById(id);
 const api = (path) => (window.getApiBase ? window.getApiBase() : '') + path;
 
-const TARGET_RATE = 16000;
 const MAX_SECONDS = 30;
 const NO_SPEECH_TIMEOUT = 8;     // give up if nothing is said for this long
 const END_SILENCE = 1.2;         // seconds of quiet that end the utterance
@@ -16,24 +16,6 @@ const SPEECH_RMS = 0.015;
 
 const mic = { state: 'idle', stream: null, ctx: null, node: null, chunks: [], rate: 48000,
   samples: 0, heard: false, lastVoice: 0, partialBusy: false, lastPartial: 0, session: 0, typed: '' };
-
-// ------------------------------------------------------------ audio helpers
-function toPcm16(chunks, rate) {
-  const total = chunks.reduce((n, c) => n + c.length, 0);
-  const ratio = rate / TARGET_RATE;
-  const out = new Int16Array(Math.floor(total / ratio));
-  let chunk = 0, pos = 0;
-  for (let i = 0; i < out.length; i++) {        // box filter, then decimate
-    const n = Math.max(1, Math.floor((i + 1) * ratio) - Math.floor(i * ratio));
-    let sum = 0;
-    for (let k = 0; k < n; k++) {
-      while (chunk < chunks.length && pos >= chunks[chunk].length) { chunk++; pos = 0; }
-      if (chunk < chunks.length) sum += chunks[chunk][pos++];
-    }
-    out[i] = Math.max(-1, Math.min(1, sum / n)) * 32767;
-  }
-  return out;
-}
 
 async function transcribe(pcm) {
   const r = await fetch(api('/api/transcribe'), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm.buffer });

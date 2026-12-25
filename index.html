@@ -307,7 +307,7 @@
     .cam-hint h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
     .cam-hint p { color: rgba(255, 255, 255, 0.6); max-width: 400px; font-size: 14.5px; margin-bottom: 14px; }
     .cam-start { background: #f5f5f7; color: #000; }
-    .pill-stat { font-size: 12.5px; color: rgba(255, 255, 255, 0.75); padding: 0 8px; font-variant-numeric: tabular-nums; }
+    .pill-stat { font-size: 12.5px; color: rgba(255, 255, 255, 0.75); padding: 0 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .prob-list { display: flex; flex-direction: column; gap: 4px; }
     .prob-row { padding: 10px 12px; border-radius: 14px; transition: background 0.2s; }
     .prob-row.active { background: var(--fill); }
@@ -324,6 +324,101 @@
     .vocab-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 210px; overflow: auto; margin-bottom: 14px; scrollbar-width: thin; }
     .vocab-chip { font-size: 12.5px; padding: 4px 10px; border-radius: 999px; background: var(--fill); }
     .tips { padding-left: 18px; color: var(--text-2); font-size: 14px; display: grid; gap: 6px; }
+
+    /* ======================================================================
+       Watch: a video with the avatar in the corner
+       ====================================================================== */
+    .watch-stage { --signer: 30%; aspect-ratio: 16 / 9; min-height: 0; background: #000; container-type: size; }
+    .watch-stage:fullscreen { border: none; border-radius: 0; }
+    .watch-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+    .watch-overlay {
+      position: absolute; left: 14px; right: 14px; bottom: 76px; display: flex; align-items: flex-end; gap: 14px;
+      pointer-events: none; transition: bottom 0.25s var(--ease);
+    }
+    .watch-overlay.left { flex-direction: row-reverse; }
+    .signer {
+      position: relative; flex: none; width: var(--signer); aspect-ratio: 1; overflow: hidden; pointer-events: auto;
+      border-radius: 18px; border: 0.5px solid rgba(255, 255, 255, 0.16); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+      background: radial-gradient(120% 90% at 50% 30%, #2c2c30 0%, #141416 60%, #0b0b0c 100%);
+    }
+    .signer canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .signer .stage-caption { bottom: 8px; padding: 2px 10px; font-size: 13px; }
+    .signer-tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; opacity: 0; transition: opacity 0.2s; }
+    .signer:hover .signer-tools, .signer:focus-within .signer-tools { opacity: 1; }
+    .signer-tools .icon-btn { width: 30px; height: 30px; background: rgba(40, 40, 44, 0.7); }
+    .signer-tools svg { width: 15px; height: 15px; }
+    .watch-captions { flex: 1; min-width: 0; text-align: center; font-size: clamp(14px, 2.7cqw, 38px); line-height: 1.5; color: #fff; }
+    .watch-captions p {
+      display: inline; padding: 0.12em 0.45em; border-radius: 0.3em; background: rgba(0, 0, 0, 0.68);
+      -webkit-box-decoration-break: clone; box-decoration-break: clone;
+    }
+    .watch-captions i { font-style: normal; opacity: 0.6; }
+    .watch-note {
+      position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 1; padding: 6px 14px; border-radius: 999px;
+      font-size: 13px; background: rgba(40, 40, 44, 0.8); white-space: nowrap;
+    }
+    .watch-away { position: absolute; right: 14px; bottom: 76px; display: flex; align-items: center; gap: 10px;
+      padding: 6px 6px 6px 16px; border-radius: 999px; background: rgba(40, 40, 44, 0.8); font-size: 13px; }
+    .watch-away .btn { height: 30px; padding: 0 14px; font-size: 13px; background: #f5f5f7; color: #000; }
+    /* nothing to see, for example when listening to the microphone: the avatar takes the whole stage */
+    .watch-stage.solo { background: radial-gradient(120% 90% at 50% 30%, #2c2c30 0%, #141416 60%, #0b0b0c 100%); }
+    .watch-stage.solo .signer { position: absolute; left: 50%; bottom: -62px; width: auto; height: calc(100cqh - 14px); transform: translateX(-50%);
+      background: none; border: none; box-shadow: none; }
+    .watch-stage.solo .signer .stage-caption { top: 6px; bottom: auto; }
+    .watch-stage.solo .signer-tools { display: none; }
+    .watch-stage.solo .watch-captions { position: relative; z-index: 1; }
+    /* controls for a file make no sense for live sound, and hide while nobody touches them */
+    .watch-stage.live :is(.file-only, .i-play, .i-pause), .watch-stage:not(.live) .i-stop { display: none; }
+    .watch-stage .player { transition: opacity 0.25s; }
+    .watch-stage.idle { cursor: none; }
+    .watch-stage.idle .player { opacity: 0; }
+    .watch-stage.idle .watch-overlay { bottom: 14px; }
+    .seek {
+      flex: 1; min-width: 40px; height: 4px; margin: 0 8px; border-radius: 4px; appearance: none; -webkit-appearance: none; cursor: pointer;
+      background: linear-gradient(to right, #f5f5f7 var(--at, 0%), rgba(255, 255, 255, 0.18) var(--at, 0%));
+    }
+    .seek::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #f5f5f7; }
+    .seek::-moz-range-thumb { width: 12px; height: 12px; border: none; border-radius: 50%; background: #f5f5f7; }
+    .icon-btn.on { background: rgba(255, 255, 255, 0.22); }
+    .live-gap { display: none; flex: 1; }
+    .watch-stage.live .live-gap { display: block; }
+
+    .source-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .source {
+      display: flex; flex-direction: column; gap: 3px; padding: 14px; border-radius: var(--radius-md); text-align: left;
+      background: var(--fill); transition: background 0.2s;
+    }
+    .source:hover:not(:disabled) { background: var(--fill-2); }
+    .source:disabled { opacity: 0.4; cursor: default; }
+    .source svg { width: 20px; height: 20px; margin-bottom: 6px; }
+    .source b { font-size: 14.5px; font-weight: 600; }
+    .source span { font-size: 12.5px; color: var(--text-2); }
+    @media (max-width: 720px) { .source-list { grid-template-columns: 1fr; } }
+    @media (max-width: 480px) { #watch-mute { display: none; } }
+
+    .transcript { position: relative; display: flex; flex-direction: column; gap: 2px; }
+    .said {
+      display: grid; grid-template-columns: 38px 1fr; gap: 2px 8px; padding: 9px 10px; border-radius: 12px; text-align: left;
+      font-size: 14px; color: var(--text-2); transition: background 0.2s, color 0.2s;
+    }
+    .said:disabled { cursor: default; }
+    .said:hover:not(:disabled) { background: var(--fill); }
+    .said.active { background: var(--fill); color: var(--text); }
+    .said time { font-size: 12.5px; line-height: 20px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+    .said-signs { grid-column: 2; display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11.5px; letter-spacing: 0.02em; }
+    .said-signs i { font-style: normal; font-weight: 600; }
+    .said-signs i.fs { font-style: italic; font-weight: 500; }
+    .said-signs i.left-out { opacity: 0.45; text-decoration: line-through; }
+
+    /* the window that floats over other tabs and apps */
+    .floating { min-height: 0; height: 100vh; background: #0b0b0c; color: #f5f5f7; color-scheme: dark; }
+    .floating::before, .floating::after { display: none; }
+    .floating .watch-overlay { position: static; flex: 1; min-height: 0; flex-direction: column-reverse; align-items: stretch; gap: 0; }
+    .floating .signer { flex: 1; width: auto; min-height: 0; aspect-ratio: auto; border: none; border-radius: 0; box-shadow: none; }
+    .floating .signer-tools { display: none; }
+    .floating .watch-captions { flex: none; height: 5.2em; padding: 0.5em 0.8em; overflow: hidden; display: flex; align-items: flex-end; justify-content: center;
+      font-size: clamp(13px, 4.6vw, 22px); line-height: 1.4; background: #000; }
+    .floating .watch-captions p { display: block; padding: 0; background: none; }
 
     /* ======================================================================
        Dialog
@@ -368,6 +463,7 @@
     <nav class="segmented" role="tablist" aria-label="Mode">
       <button role="tab" id="tab-text-to-sign" aria-controls="panel-text-to-sign" aria-selected="true" onclick="switchMode('text-to-sign')">Text to Sign</button>
       <button role="tab" id="tab-sign-to-text" aria-controls="panel-sign-to-text" aria-selected="false" onclick="switchMode('sign-to-text')">Sign to Text</button>
+      <button role="tab" id="tab-watch" aria-controls="panel-watch" aria-selected="false" onclick="switchMode('watch')">Watch</button>
     </nav>
     <div class="status" role="status"><span class="dot" id="status-beacon"></span><span id="telemetry-text">Connecting…</span></div>
   </header>
@@ -550,6 +646,114 @@
 
       </div>
     </section>
+
+    <!-- ==================================================================
+         WATCH: what is said in a video, signed in the corner of the picture
+         ================================================================== -->
+    <section class="panel" id="panel-watch" role="tabpanel" aria-labelledby="tab-watch">
+      <div class="t2s-layout">
+
+        <div class="stage-col">
+          <div class="stage watch-stage" id="watch-stage">
+            <video id="watch-video" playsinline></video>
+            <div class="cam-hint" id="watch-hint">
+              <div class="hero-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><rect x="13" y="12" width="5.5" height="5.5" rx="1.2" fill="currentColor"/></svg>
+              </div>
+              <h1>Watch with a signer</h1>
+              <p>Open a video, and the avatar signs what is said in the corner of the picture.</p>
+              <button class="btn btn-lg cam-start" id="watch-open">Open a video</button>
+            </div>
+            <div class="watch-note" id="watch-note" role="status" hidden></div>
+            <div class="watch-overlay" id="watch-overlay" hidden>
+              <div class="watch-captions" id="watch-captions"></div>
+              <div class="signer">
+                <canvas id="watch-canvas" aria-label="Signing avatar"></canvas>
+                <div class="stage-caption" id="watch-gloss"></div>
+                <div class="signer-tools">
+                  <button class="icon-btn" id="watch-side" aria-label="Move the avatar to the other corner" title="Move to the other corner">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5"/><path d="M16 7l5 5-5 5"/><path d="M3 12h18"/></svg>
+                  </button>
+                  <button class="icon-btn" id="watch-size" aria-label="Change the size of the avatar" title="Change size">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M10 20H4v-6"/><path d="M20 4l-7 7"/><path d="M4 20l7-7"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="watch-away" id="watch-away" hidden>The avatar is in its own window <button class="btn" id="watch-back">Bring it back</button></div>
+            <div class="player" role="toolbar" aria-label="Video">
+              <button class="icon-btn solid" id="watch-play" aria-label="Play">
+                <svg class="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.4-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg>
+                <svg class="i-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>
+                <svg class="i-stop" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+              </button>
+              <span class="pill-stat" id="watch-time">0:00</span>
+              <input class="seek file-only" id="watch-seek" type="range" min="0" max="1000" step="any" value="0" aria-label="Position in the video">
+              <span class="live-gap"></span>
+              <button class="icon-btn file-only" id="watch-mute" aria-label="Mute" aria-pressed="false" title="Mute (M)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6.5 9H3v6h3.5L11 19z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg>
+              </button>
+              <select class="pill-select file-only" id="watch-speed" aria-label="Video speed">
+                <option value="0.5">0.5×</option><option value="0.75">0.75×</option>
+                <option value="1" selected>1×</option><option value="1.25">1.25×</option>
+              </select>
+              <select class="pill-select file-only" id="watch-pace" aria-label="How much is signed" title="Keep up: less important signs are left out. Every word: the video waits for the signer.">
+                <option value="keep" selected>Keep up</option><option value="all">Every word</option>
+              </select>
+              <label class="icon-btn toggle" title="Captions (C)">
+                <input type="checkbox" id="watch-cc" aria-label="Captions" checked>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.5 10.5a2 2 0 1 0 0 3"/><path d="M16.5 10.5a2 2 0 1 0 0 3"/></svg>
+              </label>
+              <button class="icon-btn" id="watch-float" aria-label="Float the avatar over other windows" title="Float the avatar over other tabs and apps">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10V7a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h3"/><rect x="12.5" y="13.5" width="9" height="7" rx="1.6" fill="currentColor"/></svg>
+              </button>
+              <button class="icon-btn" id="watch-full" aria-label="Full screen" title="Full screen (F)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V6a2 2 0 0 1 2-2h3"/><path d="M15 4h3a2 2 0 0 1 2 2v3"/><path d="M20 15v3a2 2 0 0 1-2 2h-3"/><path d="M9 20H6a2 2 0 0 1-2-2v-3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="card glass">
+            <div class="card-head"><h2>Sign what is said in</h2></div>
+            <input type="file" id="watch-input" accept="video/*,audio/*" hidden>
+            <div class="source-list">
+              <button class="source" id="watch-file">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg>
+                <b>A video file</b><span>Plays here, with the avatar in the corner.</span>
+              </button>
+              <button class="source" id="watch-tab">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h18"/><path d="M3 7a2 2 0 0 1 2-2h5l2 4"/><rect x="3" y="5" width="18" height="14" rx="3"/></svg>
+                <b>Another tab</b><span>YouTube, a lecture, a video call. Pick the tab and leave “Also share tab audio” on.</span>
+              </button>
+              <button class="source" id="watch-mic">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+                <b>The microphone</b><span>Somebody talking, or a TV in the room.</span>
+              </button>
+            </div>
+            <div class="callout" id="watch-error" role="alert" hidden></div>
+          </div>
+        </div>
+
+        <aside class="side-col">
+          <div class="card glass">
+            <div class="card-head"><h2>Transcript</h2><div class="stats" id="watch-stats"></div></div>
+            <p class="muted" id="watch-empty">Everything that is said appears here, with its signs. Signs that had to be left out to keep up are crossed out.</p>
+            <div class="details-body transcript" id="watch-transcript"></div>
+          </div>
+          <div class="card glass">
+            <div class="card-head"><h2>Good to know</h2></div>
+            <ul class="tips">
+              <li>People talk about twice as fast as anyone can sign. Like an interpreter, the avatar signs the meaning. The captions show every word.</li>
+              <li>For a video file, choose <b>Every word</b> and the video waits for the signer.</li>
+              <li>To watch another tab in full screen, use the full-screen button here. Chrome keeps a shared tab inside its window.</li>
+              <li>Live sound is signed a few seconds late, because a sentence has to be heard before it can be signed.</li>
+              <li>English only. Speech recognition and signs can be wrong, so don't rely on them for medical or legal matters.</li>
+            </ul>
+          </div>
+        </aside>
+
+      </div>
+    </section>
   </main>
 
   <dialog id="offline-modal" aria-labelledby="modal-title-text">
@@ -565,7 +769,7 @@
     </div>
   </dialog>
 
-  <footer>Ishaara · 200-word ASL recognition, on-device speech, and an English-to-ASL signing avatar</footer>
+  <footer>Ishaara · 200-word ASL recognition, on-device speech, and an English-to-ASL signing avatar for text and video</footer>
 
   <script>
     // Same origin when served by app.py; when index.html is opened as a file, use the local server
@@ -574,14 +778,13 @@
 
     // ---------------------------------------------------------------- tabs
     function switchMode(mode) {
-      for (const m of ['text-to-sign', 'sign-to-text']) {
+      for (const m of ['text-to-sign', 'sign-to-text', 'watch']) {
         const on = m === mode;
         document.getElementById(`tab-${m}`).setAttribute('aria-selected', on);
         document.getElementById(`panel-${m}`).classList.toggle('active', on);
       }
       history.replaceState(null, '', location.search + '#' + mode);
-      if (mode === 'text-to-sign') window.initTextToSign?.();
-      else window.initSignToText?.();
+      ({ 'text-to-sign': window.initTextToSign, 'sign-to-text': window.initSignToText, watch: window.initWatch })[mode]?.();
     }
 
     function switchDetails(which) {
@@ -632,11 +835,13 @@
     import { initTextToSign } from './static/text2sign/app.js';
     import { initSignToText } from './static/sign2text/app.js';
     import { initSpeech } from './static/speech/app.js';
+    import { initWatch } from './static/watch/app.js';
     initSpeech();
     window.initTextToSign = initTextToSign;
     window.initSignToText = initSignToText;
-    const start = location.hash === '#sign-to-text' ? 'sign-to-text' : 'text-to-sign';
-    switchMode(start);
+    window.initWatch = initWatch;
+    const start = location.hash.slice(1);
+    switchMode(['sign-to-text', 'watch'].includes(start) ? start : 'text-to-sign');
   </script>
 </body>
 </html>

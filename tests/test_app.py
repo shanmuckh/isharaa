@@ -1,6 +1,7 @@
 """Tests for the web server: who can connect and which files it hands out."""
 
 import http.client
+import json
 import os
 import socket
 import sys
@@ -52,6 +53,32 @@ class Server(unittest.TestCase):
     def test_private_files_cannot_be_reached_through_static(self):
         self.assert_status(404, ["/static/../app.py", "/static/%2e%2e/app.py", "/static/..%2fapp.py",
                                  "/static/text2sign/../../app.py", "/data/wlasl_eval/../../app.py", "//app.py"])
+
+    def test_other_websites_cannot_use_the_watch_routes(self):
+        here = f"localhost:{self.httpd.server_port}"
+        for host, origin, allowed in ((here, f"http://{here}", True), (here, None, True),
+                                      (here, "https://example.com", False), (here, "null", False),
+                                      (f"example.com:{self.httpd.server_port}", None, False)):
+            headers = {"Host": host, **({"Origin": origin} if origin else {})}
+            for method, path, answer in (("POST", "/api/watch/close?id=none", 200 if allowed else 403),
+                                         ("POST", "/api/watch/live?session=x", 400 if allowed else 403),
+                                         ("GET", "/api/watch/units?id=none", 404)):
+                with self.subTest(host=host, origin=origin, path=path):
+                    conn = http.client.HTTPConnection("127.0.0.1", self.httpd.server_port, timeout=10)
+                    try:
+                        conn.request(method, path, headers=headers)
+                        response = conn.getresponse()
+                        said = json.loads(response.read())["error"] if response.status != 200 else ""
+                        self.assertEqual(response.status, answer)
+                        self.assertEqual("no longer open" in said, allowed and method == "GET")
+                    finally:
+                        conn.close()
+
+    def test_many_connections_at_once_are_not_refused(self):
+        with app.make_server(0) as busy:                   # not answering yet, so all of them have to wait
+            waiting = [socket.create_connection(("127.0.0.1", busy.server_port), timeout=2) for _ in range(60)]
+            for connection in waiting:
+                connection.close()
 
     def test_uses_the_next_port_when_one_is_taken(self):
         with socket.create_server(("127.0.0.1", 0)) as other:

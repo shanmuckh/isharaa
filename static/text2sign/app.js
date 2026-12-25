@@ -1,14 +1,11 @@
 // Text -> Sign panel controller: translate via the Python NLP engine
 // (/api/translate), compile the sign plan into a timeline, animate the avatar.
-import * as THREE from '../vendor/three.module.min.js';
-import { Avatar, Hand, HandshapeLibrary, createStage } from './avatar.js';
-import { Timeline } from './timeline.js';
+import { createSigner, esc } from './signer.js';
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const state = {
-  lex: null, lib: null, stage: null, avatar: null, tl: null,
+  signer: null, tl: null,
   plan: null, playing: false, t: 0, last: 0, speed: 1, loop: false, activeIdx: -1,
   recorder: null,
 };
@@ -17,11 +14,9 @@ const api = (path) => (window.getApiBase ? window.getApiBase() : '') + path;
 
 let initPromise = null;
 
-// Idempotent and awaitable: the first call builds the scene, later calls
-// just resize (the panel may have been hidden while the window changed size).
+// Idempotent and awaitable: only the first call builds the scene.
 export function initTextToSign() {
-  if (initPromise) { state.stage?.resize(); return initPromise; }
-  initPromise = init().catch((e) => { initPromise = null; throw e; });
+  initPromise ??= init().catch((e) => { initPromise = null; throw e; });
   return initPromise;
 }
 
@@ -34,23 +29,13 @@ export async function signText(text) {
 
 async function init() {
   try {
-    const data = await (await fetch(api('/api/sign-data'))).json();
-    // hand-authored signs + signs captured from real signers (ASL Citizen)
-    state.lex = { ...data.lexicon, signs: { ...data.lexicon.signs, ...(data.captured || {}) } };
-    state.lib = new HandshapeLibrary(data.handshapes);
+    state.signer = await createSigner($('t2s-canvas'));
   } catch (e) {
     showError('Could not load the sign lexicon. Start the server with <code>uv run python app.py</code> and reload.');
     throw e;
   }
-  const canvas = $('t2s-canvas');
-  state.stage = createStage(canvas);
-  state.avatar = new Avatar(state.lib);
-  state.stage.scene.add(state.avatar.group);
-  const probeMat = new THREE.MeshBasicMaterial();
-  state.tl = new Timeline(state.lib, state.lex, { r: new Hand(1, probeMat), l: new Hand(-1, probeMat) });
+  state.tl = state.signer.timeline;
   state.tl.compile({ items: [], nmm: [] });
-  state.stage.resize();
-  new ResizeObserver(() => state.stage.resize()).observe(canvas);
   buildDictionary();
   bindControls();
   requestAnimationFrame(frame);
@@ -59,7 +44,7 @@ async function init() {
   //   ?sign=<GLOSS>           play one dictionary sign
   //   &at=<ms>&view=<name>    freeze at a time / pick the camera
   const q = new URLSearchParams(location.search);
-  if (q.get('view')) { $('t2s-view').value = q.get('view'); state.stage.setView(q.get('view')); }
+  if (q.get('view')) { $('t2s-view').value = q.get('view'); state.signer.stage.setView(q.get('view')); }
   if (q.get('say')) { $('t2s-input').value = q.get('say'); await translateAndSign(); }
   else if (q.get('sign')) play({ items: [{ kind: 'sign', id: q.get('sign'), gloss: q.get('sign') }], nmm: [] });
   if (q.get('at') && state.plan) { state.t = +q.get('at'); state.playing = false; onStopped(); }
@@ -84,14 +69,8 @@ function frame(now) {
       else { state.t = tl.duration; state.playing = false; onStopped(); }
     }
   }
-  const t = state.t;
-  state.avatar.setArm('r', tl.sample('r', t));
-  state.avatar.setArm('l', tl.sample('l', t));
-  const face = tl.face(t);
-  face.tilt = Math.sin(now * 0.0011) * 0.012;           // idle life
-  state.avatar.setFace(face);
-  state.stage.render();
-  updateProgress(t);
+  state.signer.draw(state.t);
+  updateProgress(state.t);
   requestAnimationFrame(frame);
 }
 
@@ -106,12 +85,7 @@ function updateProgress(t) {
     const chip = document.querySelector(`.t2s-chip[data-idx="${idx}"]`);
     if (chip) chip.classList.add('active');
   }
-  // fingerspelling: show the word with the current letter highlighted
-  let caption = seg ? esc(seg.gloss) : '';
-  if (seg && seg.letters) {
-    const cur = seg.letters.reduce((k, l, i) => (t >= l.t ? i : k), 0);
-    caption = seg.letters.map((l, i) => (i === cur ? `<u>${esc(l.ch)}</u>` : esc(l.ch))).join('');
-  }
+  const caption = state.signer.caption(t);
   if (caption !== state.caption) { state.caption = caption; $('t2s-caption').innerHTML = caption; }
 }
 
@@ -169,7 +143,7 @@ function renderResult(out) {
   const chips = out.plan.items.map((it, idx) => {
     if (it.kind === 'pause') return '<span class="t2s-sep" aria-hidden="true"></span>';
     const cls = it.kind === 'fs' ? 't2s-chip fs' : 't2s-chip';
-    return `<button class="${cls}" data-idx="${idx}" title="${it.kind === 'fs' ? 'fingerspelled (no sign in lexicon)' : esc(state.lex.signs[it.id]?.desc || '')}">${esc(it.gloss)}</button>`;
+    return `<button class="${cls}" data-idx="${idx}" title="${it.kind === 'fs' ? 'fingerspelled (no sign in lexicon)' : esc(state.signer.lex.signs[it.id]?.desc || '')}">${esc(it.gloss)}</button>`;
   }).join('');
   const nmm = out.plan.nmm.map((s) => {
     const label = { wh: 'Brows down · question', yn: 'Brows up · yes/no question', neg: 'Head shake · negation' }[s.type];
@@ -205,7 +179,7 @@ function seekTo(idx) {
 // ------------------------------------------------------------ dictionary
 function buildDictionary() {
   const list = $('t2s-dict-list');
-  const entries = Object.entries(state.lex.signs).sort(([a], [b]) => a.localeCompare(b));
+  const entries = Object.entries(state.signer.lex.signs).sort(([a], [b]) => a.localeCompare(b));
   $('t2s-dict-count').textContent = `${entries.length} signs`;
   list.innerHTML = entries.map(([id, s]) => `
     <button class="t2s-dict-item" data-id="${esc(id)}" data-words="${esc((s.words || []).join(' '))}">
@@ -260,7 +234,7 @@ function bindControls() {
     state.speed = +e.target.value;
     if (state.plan) { state.tl.compile(state.plan, state.speed); state.t = frac * state.tl.duration; }
   });
-  $('t2s-view').addEventListener('change', (e) => state.stage.setView(e.target.value));
+  $('t2s-view').addEventListener('change', (e) => state.signer.stage.setView(e.target.value));
   $('t2s-loop').addEventListener('change', (e) => { state.loop = e.target.checked; });
   document.querySelectorAll('.t2s-example').forEach((b) => b.addEventListener('click', () => {
     $('t2s-input').value = b.dataset.text;

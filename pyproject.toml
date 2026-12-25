@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "albumentations>=2.0.8",
+    "av>=14.0",
     "colorama>=0.4.6",
     "einops>=0.8.1",
     "faster-whisper>=1.2.1",

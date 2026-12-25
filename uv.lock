@@ -1679,6 +1679,7 @@ version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "albumentations" },
+    { name = "av" },
     { name = "colorama" },
     { name = "einops" },
     { name = "faster-whisper" },
@@ -1703,6 +1704,7 @@ notebooks = [
 [package.metadata]
 requires-dist = [
     { name = "albumentations", specifier = ">=2.0.8" },
+    { name = "av", specifier = ">=14.0" },
     { name = "colorama", specifier = ">=0.4.6" },
     { name = "einops", specifier = ">=0.8.1" },
     { name = "faster-whisper", specifier = ">=1.2.1" },

@@ -14,6 +14,9 @@ Serves the single-page app and these engines:
     (src/text2sign), which the browser animates on the 3D avatar.
   * Speech -> Sign: POST /api/transcribe runs local Whisper (src/speech.py) on
     microphone audio; the text then goes through Text -> Sign.
+  * Watch: the speech of a video file (/api/watch/open, /units, /close) or of
+    another tab or the microphone (/api/watch/live) becomes signs with their
+    times (src/interpreter.py), for the avatar next to the picture.
 
 Only this computer can connect, and only the page and its web files are served.
 
@@ -22,11 +25,14 @@ The command-line OpenCV demo is still available: uv run python src/realtime.py
 
 import json
 import os
+import shutil
 import socket
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
+from functools import lru_cache
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -42,10 +48,18 @@ MAX_FRAME_BYTES = 2_000_000
 sys.path.insert(0, os.path.join(BASE_DIR, "src"))
 import text2sign  # noqa: E402  (pure Python)
 from detector import detector  # noqa: E402  (imports PyTorch lazily)
+from interpreter import interpreter  # noqa: E402  (running speech -> timed signs)
 from speech import SAMPLE_RATE, recognizer  # noqa: E402  (imports Whisper lazily)
 from signs.recognizer import recognizer as words  # noqa: E402  (200-sign word model)
 
 MAX_AUDIO_BYTES = 2 * SAMPLE_RATE * 60   # one minute of 16-bit PCM
+FREE_DISK = 1_000_000_000                # bytes to leave free when a video is copied for reading
+
+
+@lru_cache(maxsize=1)
+def sign_data_json(stamp):
+    """The body of /api/sign-data. It is several MB, so it is only built again when a sign file changes."""
+    return json.dumps(text2sign.sign_data(), separators=(",", ":")).encode("utf-8")
 
 
 class IshaaraHandler(SimpleHTTPRequestHandler):
@@ -58,13 +72,57 @@ class IshaaraHandler(SimpleHTTPRequestHandler):
             super().log_message(fmt, *args)
 
     def _send_json(self, data, status_code=200):
-        body = json.dumps(data).encode("utf-8")
+        body = data if isinstance(data, bytes) else json.dumps(data).encode("utf-8")
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+
+    def _from_our_page(self):
+        """Other websites open in the browser may not use the Watch routes: they read
+        and write files. A browser names the page a request comes from in Origin."""
+        host = self.headers.get("Host", "")
+        origin = self.headers.get("Origin")
+        return host.rsplit(":", 1)[0] in {"localhost", "127.0.0.1"} and origin in {None, f"http://{host}"}
+
+    def _receive_video(self):
+        """Copy the request body to a temporary file, which the interpreter deletes after reading its sound."""
+        length = int(self.headers.get("Content-Length", 0))
+        if length <= 0:
+            raise ValueError("the file is empty")
+        if shutil.disk_usage(tempfile.gettempdir()).free < length + FREE_DISK:
+            raise ValueError("there is not enough free space on this computer to read this video")
+        with tempfile.NamedTemporaryFile(prefix="ishaara-", suffix=".video", delete=False) as f:
+            try:
+                while length:
+                    piece = self.rfile.read(min(length, 1 << 20))
+                    if not piece:
+                        raise ValueError("the file did not arrive completely")
+                    f.write(piece)
+                    length -= len(piece)
+            except BaseException:
+                os.unlink(f.name)
+                raise
+        return f.name
+
+    def _stream_units(self, query):
+        """One JSON object per line, sent as soon as a stretch of speech is understood."""
+        media = interpreter.find(query.get("id", [""])[0])
+        start, until = float(query.get("from", ["0"])[0]), float(query.get("until", ["inf"])[0])
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            for item in media.units(start, until):
+                self.wfile.write(json.dumps(item).encode("utf-8") + b"\n")
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass                              # the viewer jumped elsewhere or closed the page
+        except Exception as e:                # the headers are out: report it in the stream
+            self.wfile.write(json.dumps({"error": str(e)}).encode("utf-8") + b"\n")
 
     def _read_body(self, limit):
         length = int(self.headers.get("Content-Length", 0))
@@ -89,7 +147,7 @@ class IshaaraHandler(SimpleHTTPRequestHandler):
         if path == "/api/health":
             return self._send_json({"ok": True, "detector": detector.info(), "speech": recognizer.info(), "words": words.info()})
         if path == "/api/sign-data":
-            return self._send_json(text2sign.sign_data())
+            return self._send_json(sign_data_json(text2sign.data_stamp()))
         if path == "/api/detector":
             # ?load=1 loads the model now so the first camera frame is fast
             if parse_qs(parsed.query).get("load") == ["1"]:
@@ -103,12 +161,48 @@ class IshaaraHandler(SimpleHTTPRequestHandler):
                 return self._send_json({"signs": words.vocabulary()})
             except Exception as e:
                 return self._send_json({"error": str(e)}, status_code=503)
+        if path == "/api/watch/units" and self._from_our_page():
+            try:
+                return self._stream_units(parse_qs(parsed.query))
+            except KeyError as e:
+                return self._send_json({"error": e.args[0]}, status_code=404)
+            except ValueError as e:
+                return self._send_json({"error": str(e)}, status_code=400)
         if path.startswith("/api/"):
             return self._send_json({"error": "Not Found"}, status_code=404)
         return super().do_GET()
 
+    def _watch(self, action, query):
+        if not self._from_our_page():
+            return self._send_json({"error": "Not allowed from another page"}, status_code=403)
+        try:
+            if action == "open":
+                media = interpreter.open(self._receive_video(), delete=True)
+                return self._send_json({"id": media.id, "duration": media.duration})
+            if action == "wake":              # the viewer is about to share a tab or the microphone
+                recognizer.wake()
+                return self._send_json({"ok": True})
+            if action == "live":
+                final = query.get("final") == ["1"]
+                sound = b"" if final and self.headers.get("Content-Length") == "0" else self._read_body(MAX_AUDIO_BYTES)
+                return self._send_json(interpreter.feed(query["session"][0], sound, final))
+            if action == "close":
+                interpreter.close(query["id"][0])
+                return self._send_json({"ok": True})
+        except KeyError as e:
+            return self._send_json({"error": f"missing {e}"}, status_code=400)
+        except ValueError as e:
+            return self._send_json({"error": str(e)}, status_code=400)
+        except Exception as e:
+            return self._send_json({"error": str(e)}, status_code=503)
+        return self._send_json({"error": "Not Found"}, status_code=404)
+
     def do_POST(self):
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path.startswith("/api/watch/"):
+            return self._watch(path.rsplit("/", 1)[1], parse_qs(parsed.query))
 
         if path == "/api/detect":
             try:
@@ -165,7 +259,7 @@ def preload_models():
     except Exception as e:
         print(f"[ishaara] word recogniser unavailable: {e}")
     try:
-        recognizer.load()
+        recognizer.wake()
         print(f"[ishaara] speech recogniser ready: whisper {recognizer.info()['model']}")
     except Exception as e:
         print(f"[ishaara] speech recogniser unavailable: {e}")
@@ -181,13 +275,16 @@ def port_in_use(port):
         return False
 
 
+class IshaaraServer(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 128     # a page asks for many files at once; with the usual 5 some of them are refused
+
+
 def make_server(port=PORT):
     """Listen on HOST, on the first free port from `port` up."""
     while port_in_use(port):
         port += 1
-    httpd = ThreadingHTTPServer((HOST, port), IshaaraHandler)
-    httpd.daemon_threads = True
-    return httpd
+    return IshaaraServer((HOST, port), IshaaraHandler)
 
 
 def run_server(port=PORT, auto_open=True):
