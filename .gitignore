@@ -32,6 +32,8 @@ logs/
 # downloaded dataset (ASL Citizen, CC BY-NC-SA 4.0) - re-fetch with src/signs/download.py
 data/asl_citizen_200
 data/wlasl_eval
+# downloaded clips of real signers (WLASL, C-UDA) - re-fetch with src/signs/wlasl_signs.py
+data/wlasl_signs
 
 # personal training photos and labels (see README: "Train on your own signs")
 data/train

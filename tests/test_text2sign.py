@@ -8,7 +8,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from text2sign import load_json, translate  # noqa: E402
+from text2sign import clip_signs, load_json, translate  # noqa: E402
 
 
 def gloss(text):
@@ -59,13 +59,46 @@ class GlossRules(unittest.TestCase):
 
     def test_proper_nouns_and_unknown_words_are_fingerspelled(self):
         self.assertEqual(gloss("My name is Priya."), "MY NAME fs-PRIYA")
-        out = translate("I like pizza.")
-        self.assertIn("fs-PIZZA", out["sentences"][0]["gloss"])
+        out = translate("I like quinoa.")
+        self.assertIn("fs-QUINOA", out["sentences"][0]["gloss"])
         self.assertEqual(out["stats"]["fingerspelled"], 1)
 
     def test_numbers(self):
         self.assertEqual(gloss("She has 3 cats."), "IX-3 HAVE THREE CAT")
         self.assertEqual(gloss("I have two books."), "ME HAVE TWO BOOK")
+        self.assertEqual(gloss("I see fifteen birds."), "ME SEE FIFTEEN BIRD")
+        self.assertEqual(gloss("The sun is 865,000 miles wide."), "SUN EIGHT SIX FIVE THOUSAND fs-MILES WIDE")
+        self.assertEqual(gloss("It is 45% water."), "IX-3 FOUR FIVE PERCENT WATER")
+        self.assertEqual(gloss("We came in 1969."), "WE COME NINETEEN SIX NINE FINISH")
+
+    def test_full_stops_that_end_no_sentence(self):
+        self.assertEqual(gloss("Dr. Smith works in the U.S. at night."), "NIGHT DOCTOR fs-SMITH WORK fs-US")
+        self.assertEqual(len(translate("We live in the U.S. It is big.")["sentences"]), 2)
+        self.assertEqual(gloss("It is 13.5 meters."), "IX-3 THIRTEEN POINT FIVE fs-METERS")
+
+    def test_words_with_two_meanings(self):
+        for text, expected in {
+            "They like dogs.": "THEY LIKE DOG", "It looks like rain.": "IX-3 LOOK SAME RAIN",
+            "Turn left.": "TURN LEFT", "The dog left.": "DOG GO FINISH",
+            "Wait a second.": "WAIT fs-SEC", "The second dog is big.": "SECOND DOG BIG",
+            "I own a car.": "ME HAVE CAR", "It is my own car.": "IX-3 MY CAR",
+            "We used to live here.": "WE PAST LIVE HERE", "We used a car.": "WE USE CAR FINISH",
+            "We are pretty sure.": "WE SURE", "It is a pretty flower.": "IX-3 BEAUTIFUL FLOWER",
+        }.items():
+            with self.subTest(text):
+                self.assertEqual(gloss(text), expected)
+
+    def test_what_is_called_something_is_not_in_the_past(self):
+        self.assertNotIn("FINISH", gloss("It is called a star."))
+        self.assertIn("FINISH", gloss("They called a doctor."))
+
+    def test_time_phrases_move_as_a_whole(self):
+        self.assertEqual(gloss("We drink water every morning."), "EVERY MORNING WE DRINK WATER")
+        self.assertEqual(gloss("We drink water until night."), "WE DRINK WATER UNTIL NIGHT")
+
+    def test_opposites_with_un(self):
+        self.assertEqual(gloss("That is unclear."), "THAT NOT CLEAR")
+        self.assertEqual(gloss("We go until night."), "WE GO UNTIL NIGHT")
 
     def test_contractions(self):
         self.assertEqual(gloss("I don't understand."), "ME NOT UNDERSTAND")
@@ -110,6 +143,29 @@ class Plan(unittest.TestCase):
     def test_empty_input(self):
         out = translate("   ")
         self.assertEqual(out["plan"]["items"], [])
+
+
+class Vocabulary(unittest.TestCase):
+    """words.json: what the translator knows about English words beyond the signs themselves."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.vocabulary = load_json("words.json")
+        cls.signed = {w.lower() for e in {**load_json("lexicon.json")["signs"], **clip_signs()}.values() for w in e["words"]}
+
+    def test_synonyms_lead_to_a_sign_and_replace_none(self):
+        seen = set()
+        for target, others in self.vocabulary["synonyms"].items():
+            self.assertIn(target, self.signed)
+            for w in others:
+                self.assertNotIn(w, self.signed, f"'{w}' has a sign of its own")
+                self.assertNotIn(w, seen, f"'{w}' is given twice")
+                seen.add(w)
+
+    def test_each_word_has_one_role(self):
+        words = [w for group in self.vocabulary["cats"].values() for w in group]
+        self.assertEqual(len(words), len(set(words)))
+        self.assertLessEqual(set(words), self.signed)
 
 
 class LexiconIntegrity(unittest.TestCase):

@@ -24,31 +24,52 @@ def _load_json(path: str, mtime: float) -> dict:
         return json.load(f)
 
 
-# Grammatical role of captured signs, for the translator's reordering rules
-# (everything else is treated as an ordinary content word).
-CLIP_CATS = {
-    "NOON1": "time", "RECENT1": "time", "WHATFOR1": "wh", "THAT": "pron",
-    "EGYPT": "proper", "EUROPE": "proper", "GREECE": "proper", "SWITZERLAND": "proper",
-    "CHRISTMAS1": "proper", "HALLOWEEN1": "proper",
-}
+# Motion captured from real signers; for a word in both files the first one wins.
+CLIP_FILES = ("clips.json", "clips_wlasl.json")
+DATASETS = {"clips.json": "ASL Citizen", "clips_wlasl.json": "WLASL"}
+# what a clip stands for, where the dataset's name for it is not the English word
+CLIP_WORDS = {"HURDLE-TRIP1": ["hurdle", "stumble"], "LEFT": ["left-side"]}
+CLIP_CATS = {"WHATFOR1": "wh"}
+CLIP_NAMES = {"LOOKAPPEARANCE": "LOOK"}
 
 
-def clip_signs() -> dict:
-    """Signs captured from real signers (src/signs/export_motion.py +
+def data_stamp() -> tuple:
+    """Changes whenever a vocabulary file changes, so that caches built from them stay right."""
+    paths = (os.path.join(DATA_DIR, n) for n in ("lexicon.json", "words.json", *CLIP_FILES))
+    return tuple(os.path.getmtime(p) if os.path.exists(p) else 0 for p in paths)
+
+
+def _clips(files) -> dict:
+    out = {}
+    for name in files:
+        if os.path.exists(os.path.join(DATA_DIR, name)):
+            for gloss, clip in load_json(name)["clips"].items():
+                out.setdefault(gloss, {**clip, "dataset": DATASETS[name]})
+    return out
+
+
+def clip_signs(*files) -> dict:
+    """Signs captured from real signers (src/signs/export_motion.py for ASL
+    Citizen, src/signs/wlasl_signs.py for WLASL, then
     static/text2sign/tools/retarget.mjs), as lexicon entries. A word that
     already has a hand-authored sign keeps it."""
-    path = os.path.join(DATA_DIR, "clips.json")
-    if not os.path.exists(path):
-        return {}
+    return _clip_signs(files or CLIP_FILES, data_stamp())
+
+
+@lru_cache(maxsize=8)
+def _clip_signs(files: tuple, stamp: tuple) -> dict:
     lex = load_json("lexicon.json")["signs"]
     taken = {w.lower() for e in lex.values() for w in e["words"]}
+    # the role decides about word order (src/text2sign/translator.py); most signs are ordinary content words
+    role = {w: cat for cat, words in load_json("words.json")["cats"].items() for w in words}
     out = {}
-    for gloss, clip in load_json("clips.json")["clips"].items():
-        word = clip["word"]
-        if gloss in lex or word.lower() in taken or not clip.get("r"):
+    for gloss, clip in _clips(files).items():
+        words = [w for w in CLIP_WORDS.get(gloss, [clip["word"]]) if w.lower() not in taken]
+        if gloss in lex or not words or not clip.get("r"):
             continue
-        out[gloss] = {"words": [word], "cat": CLIP_CATS.get(gloss, "noun"), "clip": True,
-                      "desc": "Captured from a real signer (ASL Citizen) and retargeted to the avatar."}
+        taken.update(w.lower() for w in words)
+        out[gloss] = {"words": words, "cat": CLIP_CATS.get(gloss) or role.get(clip["word"].lower(), "noun"), "clip": True,
+                      "desc": f"Captured from a real signer ({clip['dataset']}) and retargeted to the avatar."}
     return out
 
 
@@ -56,7 +77,7 @@ def sign_data() -> dict:
     """Everything the browser renderer needs: handshapes, the hand-authored
     lexicon, and the captured signs with their motion."""
     clips = clip_signs()
-    motion = load_json("clips.json")["clips"] if clips else {}
+    motion = _clips(CLIP_FILES)
     return {
         "handshapes": load_json("handshapes.json"),
         "lexicon": load_json("lexicon.json"),
