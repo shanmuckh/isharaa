@@ -21,6 +21,9 @@ Sign -> Speech:  camera -> DETR -> transcript -> browser speech synthesis
 * **Live preview:** the audio so far is transcribed every 1.5 s, one request at a
   time, so words appear while the user speaks. A final pass produces the text
   that is translated.
+* **Running speech** in a video, another tab or the room goes through `words()`, which
+  also gives the time of every word. [WATCH.md](WATCH.md#2-from-sound-to-clauses) shows
+  how it is cut into clauses.
 
 ## Speech output
 
@@ -41,10 +44,12 @@ them, and compares the resulting gloss with the gloss of the typed sentence.
 |---|---|---|---|
 | Samantha (synthetic) | 0.0 % | 100 % | 0.55 s per sentence, 2.3x real time |
 
-**This is an upper bound.** A clean synthetic voice is far easier than real speech,
-so these numbers do not measure accuracy for real users. For the paper, record
-real speakers, including Indian-accented English, in normal rooms and report WER
-on those recordings.
+**This is an upper bound.** A clean synthetic voice is far easier than real speech.
+On two NASA videos with real speakers and technical words, the same model has a
+word error rate of 10.1 % (476 words, against human captions, see
+[WATCH.md](WATCH.md#7-evaluation)). Neither measures accuracy for your own users. For
+the paper, record real speakers, including Indian-accented English, in normal rooms
+and report WER on those recordings.
 
 ## Limitations
 

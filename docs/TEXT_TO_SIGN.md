@@ -2,8 +2,9 @@
 
 Isharaa's Text → Sign mode turns English text into American Sign Language (ASL)
 performed by a 3D avatar in the browser. Everything is built in this repository:
-there is no external translation service, no pretrained sign-generation model and
-no motion-capture data. The system has two stages:
+there is no external translation service and no pretrained sign-generation model.
+The signs are written by hand or captured from videos of real signers. The system
+has two stages:
 
 ```
 English text ──► [1] NLP: English → ASL gloss ──► sign plan ──► [2] Synthesis: plan → 3D avatar animation
@@ -11,10 +12,14 @@ English text ──► [1] NLP: English → ASL gloss ──► sign plan ──
                   src/text2sign/data/lexicon.json                src/text2sign/data/handshapes.json
 ```
 
+The same two stages sign running speech in the Watch tab: [WATCH.md](WATCH.md).
+
 | Component | File |
 |---|---|
 | Gloss translator (Python, stdlib only) | `src/text2sign/translator.py` |
-| Sign lexicon: 103 signs, keyframed | `src/text2sign/data/lexicon.json` |
+| Sign lexicon: 116 signs, keyframed | `src/text2sign/data/lexicon.json` |
+| Captured signs: 200 from ASL Citizen, 1,685 from WLASL | `src/text2sign/data/clips.json`, `clips_wlasl.json` |
+| Synonyms, grammatical roles, weights | `src/text2sign/data/words.json` |
 | Handshape inventory: 41 shapes | `src/text2sign/data/handshapes.json` |
 | Evaluation (BLEU / WER) | `src/text2sign/evaluate.py`, `data/eval_set.json` |
 | Avatar: body, hand model, IK | `static/text2sign/avatar.js` |
@@ -36,14 +41,14 @@ driven by the lexicon. Every stage is recorded in a `trace` that the UI displays
 
 | # | Stage | What it does |
 |---|---|---|
-| 1 | Normalise | Unicode quotes, whitespace, sentence split; contraction expansion (`don't` → `do not`, `what's` → `what is`) |
+| 1 | Normalise | Unicode quotes, whitespace, sentence split; contractions (`don't` → `do not`, `what's` → `what is`), symbols (`45%` → `45 percent`) and large numbers (`186,000` → `186 thousand`) |
 | 2 | Tokenise | Words and numbers. Capitalised words not at the start of a sentence are flagged as proper nouns |
 | 3 | Phrases | Greedy longest match of multi-word lexicon entries (`thank you` → THANK-YOU, `i love you` → I-LOVE-YOU) |
-| 4 | Analyse | Sentence type (statement / WH-question / yes-no question), tense (past / future / present), negation |
-| 5 | Lemmatise | Irregular table (`went` → go) plus suffix rules (`-ies`, `-es`, `-s`, `-ing`, `-ed`, consonant doubling). A candidate is accepted only if it is a lexicon entry |
+| 4 | Analyse | Sentence type (statement / WH-question / yes-no question), tense (past / future / present), negation; a few words with two meanings, told apart by their neighbours (`turn left` / `she left`) |
+| 5 | Lemmatise | Irregular table (`went` → go) plus suffix rules (`-ies`, `-es`, `-s`, `-ing`, `-ed`, `-er`, `-ly`, consonant doubling) and synonyms (`huge` → big). A candidate is accepted only if it is a lexicon entry |
 | 6 | Filter | Drop articles, copula, *do*-support, tense auxiliaries, infinitival *to*, prepositions and intensifiers, each with a recorded reason |
 | 7 | Reorder | Per clause: time-first, WH-final, lexical tense marking |
-| 8 | Gloss | Map to sign IDs. Unknown words and names become fingerspelling `fs-WORD`; digits map to number signs |
+| 8 | Gloss | Map to sign IDs. Unknown words and names become fingerspelling `fs-WORD`. Numbers up to 20 have their own signs, larger ones are signed digit by digit with HUNDRED, THOUSAND and MILLION |
 
 **Reordering and tense rules**
 
@@ -75,7 +80,8 @@ avatar realises them on the face and head:
 
 Signs are described **phonologically**, using the classic parameters of sign
 language phonology (Stokoe 1960; Battison 1978): handshape, location,
-orientation and movement. They are not stored as recorded motion.
+orientation and movement. These 116 signs are not stored as recorded motion. They
+take precedence over captured signs for the same word (2.3).
 
 ### 2.1 Handshapes (`handshapes.json`)
 
@@ -111,6 +117,15 @@ previous frame, so a tap is just `{"off": [...]}`. The non-dominant hand can be
 `"mirror"` (symmetric signs) or have its own keyframes. Each entry also has the
 English words that trigger it, a grammatical category used by the translator,
 and a written phonological description.
+
+### 2.3 Captured signs (`clips.json`, `clips_wlasl.json`)
+
+All other signs are performances of real signers from two datasets, tracked with
+MediaPipe and retargeted onto the avatar: 180 signs in use from ASL Citizen
+([SIGN_WORDS.md](SIGN_WORDS.md#captured-signs-for-the-avatar-text--sign)) and 1,682
+from WLASL ([WATCH.md](WATCH.md#5-teaching-the-avatar-1685-new-signs)). A captured
+sign is a list of frames, 15 per second, with the position and rotation of each
+wrist and the angles of the fingers.
 
 ## 3. Synthesis (avatar)
 
@@ -149,15 +164,18 @@ and a written phonological description.
 
 ```bash
 uv run python src/text2sign/evaluate.py --errors     # BLEU-1..4, WER, exact match, coverage
-uv run python -m unittest discover tests              # 23 unit tests (rules, NMM, lexicon integrity)
-node static/text2sign/tools/validate.mjs              # reach, degenerate orientation, NaN, speed checks
+uv run python -m unittest discover tests              # unit tests (rules, NMM, lexicon and vocabulary)
+node static/text2sign/tools/validate.mjs              # reach, degenerate orientation, NaN, speed checks of every sign
 ```
 
 Current results on the 50-sentence seed set (`data/eval_set.json`):
 
 | BLEU-1 | BLEU-2 | BLEU-3 | BLEU-4 | WER | Exact | Lexicon coverage |
 |---|---|---|---|---|---|---|
-| 96.58 | 93.07 | 89.83 | 81.72 | 7.69 % | 86 % | 97.95 % |
+| 96.58 | 93.07 | 89.83 | 81.72 | 7.69 % | 86 % | 99.32 % |
+
+One reference was changed when the vocabulary grew: *Sorry, I am late* was
+`SORRY ME fs-LATE` as long as there was no sign for *late*, and is `SORRY ME LATE` now.
 
 **Caveats before you report these numbers.**
 
@@ -184,13 +202,16 @@ from that transcription is the standard measure for avatar signing (Kipp et al.
 
 ## 5. Limitations
 
-* **Vocabulary.** 103 signs; everything else is fingerspelled.
+* **Vocabulary.** 1,978 signs for 2,172 words, and 1,490 synonyms; everything else is
+  fingerspelled. A word with several meanings has one sign, apart from a few that are
+  told apart by their neighbours.
 * **Grammar.** The rule-based grammar does not model topicalisation, classifier
   predicates, spatial agreement or role shift.
 * **Faces and mouth.** Non-manual markers are limited to brows and head movement.
   There are no mouth morphemes and no eye-gaze shifts.
-* **Sign accuracy.** Each sign was authored from a phonological description and
-  approximates the citation form. Have a signer review the forms. The sign sheet
+* **Sign accuracy.** The authored signs follow a phonological description and
+  approximate the citation form. The captured signs depend on how well the hands were
+  tracked, and some are wrong in places. Have a signer review the forms. The sign sheet
   (`/static/text2sign/sheet.html`) makes this easy.
 * **Physics.** There is no collision avoidance between the hands and the body
   during transitions.

@@ -90,13 +90,15 @@ with a real webcam before relying on it.
 1. For each word, pick the medoid training clip.
 2. Trim it to where the hands are up, resample to 15 fps, remove spikes, smooth.
 3. Retarget it onto the avatar:
-   * wrist position (depth rescaled to about 0.35 m in front of the body);
+   * wrist position (its distance from the body follows from where the hand is, see
+     [WATCH.md](WATCH.md#5-teaching-the-avatar-1685-new-signs));
    * palm rotation;
    * finger flexion and abduction from bone angles;
    * the thumb, solved by the contact IK used for handshapes.
 
 This adds **180 words** to the avatar (20 already had hand-authored signs, which are
-kept), so most words the camera recognises can also be signed back.
+kept), so most words the camera recognises can also be signed back. Another 1,685 signs
+come from WLASL videos in the same way.
 
 **Quality:** a sheet of 12 signs looks plausible, but nobody has checked them
 sign by sign, and a few are rough. MOVIE's non-dominant hand drifts upward, and
